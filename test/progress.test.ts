@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ProgressBar, adaptiveProgressFormat, type Progress } from '../src/progress.js';
+import { ProgressBar, ProgressDisplay, adaptiveProgressFormat, progressLayout, type Progress } from '../src/progress.js';
 import { runBatches } from '../src/scheduler.js';
+
+const stripColors = (text: string) => text.replace(new RegExp(`${String.fromCharCode(27)}\\[[0-9;]*m`, 'g'), '');
 
 test('redirected progress uses plain lines and includes counters', () => {
   let output = '';
@@ -20,7 +22,7 @@ test('TTY progress refreshes one line and terminates on failure', () => {
   bar.stop(false);
   assert.ok(output.includes(String.fromCharCode(27)));
   assert.match(output, /review/);
-  assert.match(output, /batches=0\/0 documents=0\/\? items=0/);
+  assert.match(stripColors(output), /batches=0\/0 {2}documents=0\/\? {2}items=0/);
   assert.match(output, /error/);
   assert.ok(output.endsWith('\n'));
 });
@@ -56,10 +58,54 @@ test('progress bar adapts to terminal width on every redraw', () => {
   assert.equal(wide.length, 158);
   assert.equal(wider.length, 198);
   assert.ok((wider.match(/[#-]/g) ?? []).length > (wide.match(/[#-]/g) ?? []).length);
-  assert.ok(wide.includes(payload.counters));
+  assert.match(wide, /50% · running\s*$/);
   for (const width of [20, 80, 120]) {
     const line = format(options, { ...params, maxWidth: width }, payload);
     assert.ok(line.length <= width - 2);
     assert.ok(!line.includes('\n'));
+  }
+});
+
+test('terminal panel matches SVG stage layout, separate counters and pending states', () => {
+  let output = '';
+  const stream = { isTTY: true, columns: 120, write: (text: string) => { output += text; } };
+  const display = new ProgressDisplay(['recall', 'review', 'postprocess'], stream);
+  try {
+    display.update('recall', { completed: 32, total: 32 }, 'done');
+    display.update('review', { completed: 3, total: 4, documents: 24, totalDocuments: 32, items: 18, active: 1 }, 'running');
+    const frames = output.split('\u001b[5A');
+    const frame = frames.at(-1)!;
+    const rows = stripColors(frame).split('\r\u001b[2K').join('').replace(/\n$/, '').split('\n');
+    assert.equal(rows.length, 5);
+    assert.match(rows[0], /^recall +█.*100% · done\s*$/);
+    assert.match(rows[1], /^review +█.*75% · running\s*$/);
+    const indent = ' '.repeat(progressLayout(118).label);
+    assert.equal(rows[2], `${indent}batches=3/4  documents=24/32  items=18`);
+    assert.equal(rows[3], `${indent}active=1  retries=0  failed=0`);
+    assert.match(rows[4], /^postprocess +█.* pending\s*$/);
+    assert.ok(rows.every(row => row.length <= 118));
+    for (const rgb of ['89;217;157', '124;156;255', '147;165;199', '40;54;78', '224;231;245']) assert.ok(frame.includes(`38;2;${rgb}m`));
+    stream.columns = 60;
+    output = '';
+    display.update('review', { completed: 4, total: 4 }, 'done');
+    assert.ok(stripColors(output).split('\u001b[5A').join('').split('\r\u001b[2K').join('').replace(/\n$/, '').split('\n').every(row => row.length <= 58));
+  } finally { display.stop(); }
+});
+
+test('terminal column proportions follow SVG coordinates across widths and states', () => {
+  const exact = progressLayout(1016);
+  assert.deepEqual(exact, { label: 174, bar: 520, gap: 24, status: 298 });
+  const format = adaptiveProgressFormat('review');
+  for (const width of [78, 118, 198]) {
+    const layout = progressLayout(width);
+    assert.equal(layout.label + layout.bar + layout.gap + layout.status, width);
+    assert.ok(Math.abs(layout.bar / width - 520 / 1016) < 0.01);
+    const params = { progress: 0.75, eta: 0, startTime: Date.now(), stopTime: null, total: 4, value: 3, maxWidth: width + 2 };
+    for (const status of ['running', 'pending', 'done', 'error']) {
+      const row = format({ barCompleteChar: '#', barIncompleteChar: '-' }, params, { status });
+      assert.equal(row.length, width);
+      assert.equal(row.search(/[#-]/), layout.label);
+      assert.equal((row.match(/[#-]/g) ?? []).length, layout.bar);
+    }
   }
 });
