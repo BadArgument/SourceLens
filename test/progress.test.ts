@@ -71,13 +71,13 @@ test('terminal panel matches SVG stage layout, separate counters and pending sta
   const stream = { isTTY: true, columns: 120, write: (text: string) => { output += text; } };
   const display = new ProgressDisplay(['recall', 'review', 'postprocess'], stream);
   try {
-    display.update('recall', { completed: 32, total: 32 }, 'done');
+    display.update('recall', { completed: 32, total: 32, documents: 4 }, 'done');
     display.update('review', { completed: 3, total: 4, documents: 24, totalDocuments: 32, items: 18, active: 1 }, 'running');
     const frames = output.split('\u001b[5A');
     const frame = frames.at(-1)!;
     const rows = stripColors(frame).split('\r\u001b[2K').join('').replace(/\n$/, '').split('\n');
     assert.equal(rows.length, 5);
-    assert.match(rows[0], /^recall +█.*100% · done\s*$/);
+    assert.match(rows[0], /^recall +█.*32\/32 · done\s*$/);
     assert.match(rows[1], /^review +█.*75% · running\s*$/);
     const indent = ' '.repeat(progressLayout(118).label);
     assert.equal(rows[2], `${indent}batches=3/4  documents=24/32  items=18`);
@@ -94,10 +94,11 @@ test('terminal panel matches SVG stage layout, separate counters and pending sta
 
 test('terminal column proportions follow SVG coordinates across widths and states', () => {
   const exact = progressLayout(1016);
-  assert.deepEqual(exact, { label: 174, bar: 520, gap: 24, status: 298 });
+  assert.deepEqual(exact, { label: 13, bar: 520, gap: 24, status: 459 });
   const format = adaptiveProgressFormat('review');
   for (const width of [78, 118, 198]) {
     const layout = progressLayout(width);
+    assert.equal(layout.label, 'postprocess  '.length);
     assert.equal(layout.label + layout.bar + layout.gap + layout.status, width);
     assert.ok(Math.abs(layout.bar / width - 520 / 1016) < 0.01);
     const params = { progress: 0.75, eta: 0, startTime: Date.now(), stopTime: null, total: 4, value: 3, maxWidth: width + 2 };

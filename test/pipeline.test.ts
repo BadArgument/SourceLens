@@ -64,7 +64,7 @@ test('real ast-grep recalls C++ headers; independent batches submit and JSON tem
   const npm = spawnSync('npm', ['run', 'dev', '--', 'export', data.config], { encoding: 'utf8', env: { ...process.env, npm_config_loglevel: '' } });
   assert.equal(npm.status, 0, npm.stderr);
   assert.deepEqual(JSON.parse(npm.stdout), { names: ['a.cpp', 'b.h'] });
-  assert.match(cli.stderr, /postprocess \[.*\] 1\/1 100%.*done/);
+  assert.match(cli.stderr, /postprocess \[.*\] 100%.*done/);
   assert.ok(!cli.stderr.includes(String.fromCharCode(27)));
   await assert.rejects(readFile(join(task.stateDirectory, 'output.preview.json')), /ENOENT/);
   let requests = 0;

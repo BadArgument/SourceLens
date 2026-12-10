@@ -25,9 +25,9 @@ interface ProgressStream {
   write(text: string): unknown;
 }
 
-/** SVG content spans x=52..1068; bar starts at 226 and status at 770. */
+/** Reserve exactly the longest stage label plus two spaces. */
 export function progressLayout(width: number) {
-  const label = Math.min(width, Math.max(Math.min(13, width), Math.round(width * 174 / 1016)));
+  const label = Math.min(width, 'postprocess  '.length);
   const bar = Math.min(width - label, Math.round(width * 520 / 1016));
   const gap = Math.min(width - label - bar, Math.round(width * 24 / 1016));
   return { label, bar, gap, status: width - label - bar - gap };
@@ -38,7 +38,7 @@ export function adaptiveProgressFormat(stage: string): GenericFormatter {
     const width = Math.max(1, Math.floor(params.maxWidth || 80) - 2);
     const layout = progressLayout(width);
     const label = stage.slice(0, layout.label).padEnd(layout.label);
-    const status = payload.status === 'pending' ? 'pending' : `${Math.round(params.progress * 100)}% · ${payload.status}`;
+    const status = payload.status === 'pending' ? 'pending' : stage === 'recall' ? `${params.value}/${payload.total ?? "?"} · ${payload.status}` : `${Math.round(params.progress * 100)}% · ${payload.status}`;
     const suffix = ' '.repeat(layout.gap) + status.slice(0, layout.status).padEnd(layout.status);
     const size = layout.bar;
     const complete = Math.round(Math.max(0, Math.min(1, params.progress)) * size);
@@ -75,7 +75,7 @@ export class ProgressDisplay {
       const ratio = progress.total === undefined ? 0 : progress.total === 0 ? 1 : Math.min(1, progress.completed / progress.total);
       const params = { progress: ratio, eta: 0, startTime: Date.now(), stopTime: null,
         total: progress.total ?? 1, value: progress.completed, maxWidth: width + 2 };
-      const line = adaptiveProgressFormat(stage)({}, params, { status });
+      const line = adaptiveProgressFormat(stage)({}, params, { status, total: progress.total });
       const accent = status === 'error' ? palette.red : status === 'done' ? palette.green : stage === 'review' ? palette.blue : palette.muted;
       const layout = progressLayout(width);
       const label = line.slice(0, layout.label);
@@ -132,11 +132,10 @@ export class ProgressBar {
     const ratio = total === undefined ? undefined : total === 0 ? 1 : Math.min(1, completed / total);
     const filled = ratio === undefined ? 0 : Math.floor(ratio * 20);
     const bar = ratio === undefined ? ' '.repeat(20) : '#'.repeat(filled) + '-'.repeat(20 - filled);
-    const count = `${completed}/${total ?? '?'}${ratio === undefined ? '' : ` ${Math.floor(ratio * 100)}%`}`;
-    const elapsed = Math.floor((Date.now() - this.started) / 1000);
+        const elapsed = Math.floor((Date.now() - this.started) / 1000);
     const counters = this.stage === 'review'
       ? `batches=${completed}/${total ?? '?'} documents=${this.progress.documents ?? 0}/${this.progress.totalDocuments ?? '?'} items=${this.progress.items ?? 0}`
-      : count;
+      : this.stage === 'recall' ? `${completed}/${total ?? '?'}` : `${Math.floor((ratio ?? 0) * 100)}%`;
     const text = `${this.stage} [${bar}] ${counters} active=${active} retries=${retries} failed=${failed} ${elapsed}s ${status}`;
     if (text === this.last) return;
     this.last = text;

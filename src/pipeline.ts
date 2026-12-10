@@ -88,7 +88,8 @@ export async function reviewStage(task: Task, options: { client?: AgentClient; c
   await store.write('review-key', key);
   return results;
 }
-export async function exportStage(task: Task): Promise<Json> {
+export async function exportStage(task: Task, onProgress?: OnProgress): Promise<Json> {
+  onProgress?.({ completed: 0 });
   const candidates = await currentCandidates(task);
   const store = new StateStore(task.stateDirectory);
   const plan = reviewPlan(task, candidates);
@@ -103,6 +104,8 @@ export async function exportStage(task: Task): Promise<Json> {
   if (!items.every(item => hitValidator(item))) fail('Invalid submitted item schema');
   const compiled = await compileTransform(task.postprocess);
   await store.writePostprocess(compiled.javascript);
-  const output = compiled.run(items);
+  let work = { completed: 0, total: 0 };
+  const output = await compiled.runAsync(items, progress => { work = { completed: progress.completed, total: progress.total ?? 0 }; onProgress?.({ ...work, total: work.total + 1 }); });
+  onProgress?.({ completed: work.completed + 1, total: work.total + 1 });
   return output;
 }

@@ -29,12 +29,7 @@ export async function main(args = process.argv.slice(2)): Promise<void> {
     });
   }
   if (['export', 'run'].includes(command)) {
-    const output = await stage('postprocess', async progress => {
-      progress({ completed: 0, total: 1 });
-      const result = await exportStage(task);
-      progress({ completed: 1, total: 1 });
-      return result;
-    });
+    const output = await stage('postprocess', progress => exportStage(task, progress));
     console.log(JSON.stringify(output, null, 2));
   }
   } finally { display?.stop(); }

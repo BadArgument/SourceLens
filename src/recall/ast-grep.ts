@@ -52,7 +52,7 @@ export async function recallAstGrep(task: Task, onProgress?: OnProgress): Promis
               matches: [{ ruleId: 'all-files', startLine: 1, endLine: Math.max(1, text.split('\n').length) }] });
           }
           completed++;
-          onProgress?.({ completed, total: task.inputs.roots.length === 1 ? total : undefined });
+          onProgress?.({ documents: selected.size, completed, total: task.inputs.roots.length === 1 ? total : undefined });
         }
         continue;
       }
@@ -62,7 +62,7 @@ export async function recallAstGrep(task: Task, onProgress?: OnProgress): Promis
         const exclude = rule.exclude?.length ? picomatch(rule.exclude, { dot: true }) : () => false;
         return count + files.filter(file => include(relative(base, file)) && !exclude(relative(base, file))).length;
       }, 0);
-      onProgress?.({ completed, total: task.inputs.roots.length === 1 ? total : undefined });
+      onProgress?.({ documents: selected.size, completed, total: task.inputs.roots.length === 1 ? total : undefined });
       for (const rule of task.recall.rules) {
         const localInclude = rule.include ? picomatch(rule.include, { dot: true }) : () => true;
         const localExclude = rule.exclude?.length ? picomatch(rule.exclude, { dot: true }) : () => false;
@@ -84,7 +84,7 @@ export async function recallAstGrep(task: Task, onProgress?: OnProgress): Promis
           const { stdout } = await exec(binary, ['scan', '--rule', yamlFile, '--config', config,
             '--json=compact', '--no-ignore', 'vcs', '--no-ignore', 'dot', ...batch], { maxBuffer: 64 * 1024 * 1024, timeout: 120000 });
           completed += batch.length;
-          onProgress?.({ completed, total: task.inputs.roots.length === 1 ? total : undefined });
+          onProgress?.({ completed, total, documents: selected.size });
           const matches: unknown = JSON.parse(stdout);
           if (!Array.isArray(matches)) fail('Invalid ast-grep response');
           for (const value of matches as { file: string; range: { start: { line: number }; end: { line: number } } }[]) {
@@ -96,6 +96,7 @@ export async function recallAstGrep(task: Task, onProgress?: OnProgress): Promis
               const sourceHash = hash(await readFile(absolute));
               candidate = { id: hash(JSON.stringify([root.id, file, sourceHash])), rootId: root.id, file, sourceHash, matches: [] };
               selected.set(key, candidate);
+              onProgress?.({ completed, total, documents: selected.size });
             }
             const match = { ruleId: rule.id, startLine: value.range.start.line + 1, endLine: value.range.end.line + 1 };
             if (!candidate.matches.some(existing => JSON.stringify(existing) === JSON.stringify(match))) candidate.matches.push(match);
@@ -106,7 +107,7 @@ export async function recallAstGrep(task: Task, onProgress?: OnProgress): Promis
     }
     result.candidates = [...selected.values()].sort((a, b) => `${a.rootId}/${a.file}`.localeCompare(`${b.rootId}/${b.file}`));
     for (const candidate of result.candidates) candidate.matches.sort((a, b) => a.startLine - b.startLine || a.ruleId.localeCompare(b.ruleId));
-    onProgress?.({ completed, total });
+    onProgress?.({ documents: selected.size, completed, total });
     return result;
   } finally { await rm(temporary, { recursive: true, force: true }); }
 }

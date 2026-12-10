@@ -26,7 +26,7 @@ export async function recall(task: Task, onProgress?: OnProgress, registry: read
     let sourceCompleted = 0;
     const part = await provider.recall(task, source, progress => {
       sourceCompleted = progress.completed;
-      onProgress?.({ ...progress, completed: completed + sourceCompleted, total: undefined });
+      onProgress?.({ ...progress, completed: completed + sourceCompleted, total: progress.total === undefined ? undefined : completed + progress.total, documents: selected.size + (progress.documents ?? 0) });
     });
     completed += sourceCompleted;
     result.coverage.files = Math.max(result.coverage.files, part.coverage.files);
@@ -46,6 +46,6 @@ export async function recall(task: Task, onProgress?: OnProgress, registry: read
   }
   result.candidates = [...selected.values()].sort((a, b) => `${a.rootId}/${a.file}`.localeCompare(`${b.rootId}/${b.file}`));
   for (const candidate of result.candidates) candidate.matches.sort((a, b) => a.startLine - b.startLine || a.ruleId.localeCompare(b.ruleId));
-  onProgress?.({ completed, total: completed });
+  onProgress?.({ completed, total: completed, documents: selected.size });
   return result;
 }
