@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="620" viewBox="0 0 1120 620" role="img" aria-labelledby="title desc">
+  <title id="title">SourceLens CLI usage example</title>
+  <desc id="desc">Illustrative terminal session showing npm start, review batch and document counters, generated items, and JSON output.</desc>
+  <rect width="1120" height="620" rx="20" fill="#0b1020"/>
+  <rect x="24" y="24" width="1072" height="572" rx="14" fill="#141b2d" stroke="#29344c"/>
+  <path d="M38 24h1044a14 14 0 0 1 14 14v42H24V38a14 14 0 0 1 14-14" fill="#202a40"/>
+  <circle cx="49" cy="52" r="7" fill="#ff6b6b"/>
+  <circle cx="73" cy="52" r="7" fill="#ffd166"/>
+  <circle cx="97" cy="52" r="7" fill="#59d99d"/>
+  <text x="560" y="58" text-anchor="middle" fill="#c7d2e7" font-family="monospace" font-size="16">SourceLens · CLI example</text>
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="19" fill="#e0e7f5">
+    <text x="52" y="124"><tspan fill="#59d99d">❯ </tspan>npm start task.yaml &gt; result.json</text>
+    <text x="52" y="170" fill="#93a5c7">recall</text>
+    <rect x="226" y="155" width="520" height="18" rx="3" fill="#59d99d"/>
+    <text x="770" y="171" fill="#59d99d">100% · done</text>
+    <text x="52" y="215" fill="#93a5c7">review</text>
+    <rect x="226" y="200" width="520" height="18" rx="3" fill="#28364e"/>
+    <rect x="226" y="200" width="390" height="18" rx="3" fill="#7c9cff"/>
+    <text x="770" y="216" fill="#7c9cff">75% · running</text>
+    <text x="226" y="250">batches=<tspan fill="#7c9cff">3/4</tspan>  documents=<tspan fill="#7c9cff">24/32</tspan>  items=<tspan fill="#59d99d">18</tspan></text>
+    <text x="226" y="284" fill="#93a5c7">active=1  retries=0  failed=0</text>
+    <text x="52" y="334" fill="#93a5c7">postprocess</text>
+    <rect x="226" y="319" width="520" height="18" rx="3" fill="#28364e"/>
+    <text x="770" y="335" fill="#93a5c7">pending</text>
+    <path d="M52 362h1016" stroke="#29344c"/>
+    <text x="52" y="400" fill="#93a5c7">After completion</text>
+    <text x="52" y="439"><tspan fill="#59d99d">❯ </tspan>cat result.json</text>
+    <text x="52" y="474">{</text>
+    <text x="76" y="508"><tspan fill="#7c9cff">"fields"</tspan>: [<tspan fill="#59d99d">"author_id"</tspan>, <tspan fill="#59d99d">"product_id"</tspan>]</text>
+    <text x="52" y="542">}</text>
+  </g>
+  <text x="1068" y="574" text-anchor="end" fill="#93a5c7" font-family="monospace" font-size="13">Illustrative data · progress on stderr · JSON on stdout</text>
+</svg>

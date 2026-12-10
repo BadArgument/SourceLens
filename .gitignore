@@ -1,0 +1,23 @@
+# Dependencies and generated artifacts
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# Runtime state and output
+.state/
+outputs/
+*.tmp
+*.log
+
+# Local credentials and private task configurations
+.env
+.env.*
+!.env.example
+*.local.yaml
+*.local.yml
+*.local.json
+
+# Operating system files
+.DS_Store
+Thumbs.db
