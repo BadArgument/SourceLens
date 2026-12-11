@@ -2,12 +2,14 @@ import { fail } from './errors.js';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { lstat, readdir, realpath } from 'node:fs/promises';
-import { basename, isAbsolute, relative, resolve, sep } from 'node:path';
+import { readdir, stat as fsStat } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { basename, parse, relative, resolve, sep } from 'node:path';
 import picomatch from 'picomatch';
 import type { Json, Root, Snapshot } from './types.js';
 import { hash } from './util.js';
 
+const FILESYSTEM_ROOT = '\0filesystem';
 const MAX_CALLS = 40;
 const MAX_OUTPUT = 50 * 1024;
 const MAX_LINES = 2_000;
@@ -35,6 +37,7 @@ export class FileTools {
       if (this.roots.has(root.id)) fail(`duplicate rootId: ${root.id}`);
       this.roots.set(root.id, { id: root.id, path: resolve(root.path) });
     }
+    this.roots.set(FILESYSTEM_ROOT, { id: FILESYSTEM_ROOT, path: parse(homedir()).root });
     const matches = picomatch([...exclude, ...SENSITIVE], { dot: true });
     this.excluded = path => {
       const normalized = path.replaceAll(sep, '/');
@@ -45,8 +48,12 @@ export class FileTools {
   async execute(name: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<Json> {
     if (++this.calls > MAX_CALLS) fail('tool call limit exceeded');
     if (!['read', 'ls', 'find', 'grep'].includes(name)) fail(`unknown tool: ${name}`);
-    const rootId = this.string(args, 'rootId');
-    const path = args.path === undefined && name !== 'read' ? '.' : this.string(args, 'path');
+    const rootId = args.rootId === undefined ? FILESYSTEM_ROOT : this.string(args, 'rootId');
+    if (args.rootId === FILESYSTEM_ROOT) fail('invalid rootId');
+    const input = args.path === undefined && name !== 'read' ? '.' : this.string(args, 'path');
+    const path = rootId === FILESYSTEM_ROOT
+      ? relative(parse(homedir()).root, resolve(homedir(), input === '~' ? '.' : input.startsWith('~/') ? input.slice(2) : input)) || '.'
+      : input;
     const target = await this.authorize(rootId, path);
     let result: Result;
     if (name === 'read') result = await this.read(rootId, target.relative, target.absolute, args, signal);
@@ -55,7 +62,7 @@ export class FileTools {
     else result = await this.grep(rootId, target.relative, target.absolute, args, signal);
     this.totalOutput += Buffer.byteLength(result.content);
     if (this.totalOutput > MAX_TOTAL) fail('total tool output limit exceeded');
-    return result;
+    return rootId === FILESYSTEM_ROOT ? { ...result, rootId: '', path: target.absolute } : result;
   }
 
   async verifySnapshots(): Promise<void> {
@@ -87,40 +94,13 @@ export class FileTools {
     return value;
   }
 
-  private async root(rootId: string): Promise<string> {
+  private async authorize(rootId: string, input: string): Promise<Entry> {
     const root = this.roots.get(rootId);
     if (!root) fail(`unknown rootId: ${rootId}`);
-    const stat = await lstat(root.path);
-    if (stat.isSymbolicLink() || !stat.isDirectory()) fail(`invalid root: ${rootId}`);
-    return realpath(root.path);
-  }
-
-  private normalize(path: string): string {
-    if (isAbsolute(path) || path.includes('\0')) fail('path must be relative');
-    const parts = path.replaceAll('\\', '/').split('/');
-    if (parts.includes('..')) fail('path traversal is not allowed');
-    return parts.filter(part => part && part !== '.').join('/') || '.';
-  }
-
-  private async authorize(rootId: string, input: string): Promise<Entry> {
-    const root = await this.root(rootId);
-    const normalized = this.normalize(input);
-    if (normalized !== '.' && this.excluded(normalized)) fail(`path is excluded: ${normalized}`);
-    const absolute = resolve(root, normalized);
-    const rel = relative(root, absolute);
-    if (rel.startsWith(`..${sep}`) || rel === '..' || isAbsolute(rel)) fail('path escapes root');
-    let cursor = root;
-    if (normalized !== '.') {
-      for (const part of normalized.split('/')) {
-        cursor = resolve(cursor, part);
-        const stat = await lstat(cursor);
-        if (stat.isSymbolicLink()) fail(`symbolic links are not allowed: ${normalized}`);
-      }
-    }
-    const canonical = await realpath(absolute);
-    const canonicalRel = relative(root, canonical);
-    if (canonicalRel.startsWith(`..${sep}`) || canonicalRel === '..' || isAbsolute(canonicalRel)) fail('path escapes root');
-    return { absolute: canonical, relative: normalized };
+    const absolute = resolve(root.path, input);
+    const path = relative(root.path, absolute).split(sep).join('/') || '.';
+    if (path !== '.' && this.excluded(path)) fail(`path is excluded: ${path}`);
+    return { absolute, relative: path };
   }
 
   private async fileHash(absolute: string): Promise<string> {
@@ -155,7 +135,7 @@ export class FileTools {
   private async command(command: string, args: string[], signal?: AbortSignal): Promise<{ stdout: string; stderr: string; code: number; truncated: boolean }> {
     if (signal?.aborted) throw signal.reason ?? new Error('aborted');
     return new Promise((resolvePromise, reject) => {
-      const child = spawn(command, args, { shell: false, stdio: ['ignore', 'pipe', 'pipe'] });
+      const child = spawn(command, args, { cwd: homedir(), shell: false, stdio: ['ignore', 'pipe', 'pipe'] });
       const stdout: Buffer[] = [];
       const stderr: Buffer[] = [];
       let size = 0;
@@ -185,7 +165,7 @@ export class FileTools {
   }
 
   private async read(rootId: string, path: string, absolute: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<Result> {
-    if (!(await lstat(absolute)).isFile()) fail('read path must be a file');
+    if (!(await fsStat(absolute)).isFile()) fail('read path must be a file');
     const offset = this.integer(args, 'offset', 1, 1);
     const limit = this.integer(args, 'limit', MAX_LINES, 1);
     const digest = await this.rememberFile(rootId, path, absolute);
@@ -225,7 +205,7 @@ export class FileTools {
   }
 
   private async ls(rootId: string, path: string, absolute: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<Result> {
-    if (!(await lstat(absolute)).isDirectory()) fail('ls path must be a directory');
+    if (!(await fsStat(absolute)).isDirectory()) fail('ls path must be a directory');
     const limit = this.integer(args, 'limit', 500, 1);
     const output = await this.command('ls', ['-1A', absolute], signal);
     if (output.code !== 0) fail(`ls failed with exit code ${output.code}`);
@@ -234,8 +214,8 @@ export class FileTools {
     for (const name of output.stdout.split('\n').filter(Boolean)) {
       const rel = this.join(path, name);
       if (name.includes('/') || this.excluded(rel)) continue;
-      const entry = await lstat(resolve(absolute, name));
-      if (!entry.isSymbolicLink()) names.push(`${name}${entry.isDirectory() ? '/' : ''}`);
+      const entry = await fsStat(resolve(absolute, name));
+      names.push(`${name}${entry.isDirectory() ? '/' : ''}`);
     }
     names.sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
     const limitedByCount = names.length > limit;
@@ -266,7 +246,7 @@ export class FileTools {
     const ignoreCase = this.boolean(args, 'ignoreCase');
     const literal = this.boolean(args, 'literal');
     const glob = args.glob === undefined ? undefined : this.string(args, 'glob');
-    const stat = await lstat(absolute);
+    const stat = await fsStat(absolute);
     let entries = stat.isFile() ? [{ absolute, relative: path }] : await this.systemFind(path, absolute, signal);
     if (glob) {
       const normalizedGlob = glob.replace(/^\.\//, '');
@@ -317,7 +297,7 @@ export class FileTools {
   }
 
   private async systemFind(path: string, absolute: string, signal?: AbortSignal): Promise<Entry[]> {
-    if (!(await lstat(absolute)).isDirectory()) fail('path must be a directory');
+    if (!(await fsStat(absolute)).isDirectory()) fail('path must be a directory');
     const output = await this.command('find', [absolute, '-type', 'f'], signal);
     if (output.code !== 0) fail(`find failed with exit code ${output.code}`);
     if (output.truncated) fail('find metadata limit exceeded');
@@ -325,8 +305,8 @@ export class FileTools {
     for (const full of output.stdout.split('\n').filter(Boolean)) {
       const local = relative(absolute, full).replaceAll(sep, '/');
       const rel = this.join(path, local);
-      if (!local || local.startsWith('../') || isAbsolute(local) || this.excluded(rel)) continue;
-      const stat = await lstat(full);
+      if (!local || this.excluded(rel)) continue;
+      const stat = await fsStat(full);
       if (stat.isFile() && !stat.isSymbolicLink()) entries.push({ absolute: full, relative: rel });
     }
     return entries.sort((a, b) => a.relative.localeCompare(b.relative));

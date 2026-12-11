@@ -7,25 +7,25 @@ const object = (properties: Record<string, Schema>, required: string[] = []): Sc
 });
 
 export const fileToolSchemas: Record<string, Schema> = {
-  read: object({ rootId: { type: 'string', minLength: 1 }, path: { type: 'string', minLength: 1 }, offset: { type: 'integer', minimum: 1 }, limit: { type: 'integer', minimum: 1 } }, ['rootId', 'path']),
-  ls: object({ rootId: { type: 'string', minLength: 1 }, path: { type: 'string', minLength: 1 }, limit: { type: 'integer', minimum: 1 } }, ['rootId']),
-  find: object({ rootId: { type: 'string', minLength: 1 }, path: { type: 'string', minLength: 1 }, pattern: { type: 'string', minLength: 1 }, limit: { type: 'integer', minimum: 1 } }, ['rootId', 'pattern']),
-  grep: object({ rootId: { type: 'string', minLength: 1 }, path: { type: 'string', minLength: 1 }, pattern: { type: 'string', minLength: 1 }, glob: { type: 'string', minLength: 1 }, ignoreCase: { type: 'boolean' }, literal: { type: 'boolean' }, context: { type: 'integer', minimum: 0 }, limit: { type: 'integer', minimum: 1 } }, ['rootId', 'pattern']),
+  read: object({ rootId: { type: 'string', minLength: 1 }, path: { type: 'string', minLength: 1 }, offset: { type: 'integer', minimum: 1 }, limit: { type: 'integer', minimum: 1 } }, ['path']),
+  ls: object({ rootId: { type: 'string', minLength: 1 }, path: { type: 'string', minLength: 1 }, limit: { type: 'integer', minimum: 1 } }),
+  find: object({ rootId: { type: 'string', minLength: 1 }, path: { type: 'string', minLength: 1 }, pattern: { type: 'string', minLength: 1 }, limit: { type: 'integer', minimum: 1 } }, ['pattern']),
+  grep: object({ rootId: { type: 'string', minLength: 1 }, path: { type: 'string', minLength: 1 }, pattern: { type: 'string', minLength: 1 }, glob: { type: 'string', minLength: 1 }, ignoreCase: { type: 'boolean' }, literal: { type: 'boolean' }, context: { type: 'integer', minimum: 0 }, limit: { type: 'integer', minimum: 1 } }, ['pattern']),
 };
 
 export function agentTools(submitSchema: Schema, task: Task): Tool[] {
-  const allowedRoots = ` Allowed roots: ${task.inputs.roots.map(root => `${root.id}=${root.path}`).join('; ')}. Use rootId with a path relative to that root.`;
+  const paths = ` Paths default to the user's home directory (~), not the process cwd or an input repository. Absolute paths and ~/ paths are supported, including files outside the input repositories. Sensitive files are blocked. Paths are not restricted to input directories. Optional rootId uses a path relative to that input root instead: ${task.inputs.roots.map(root => `${root.id}=${root.path}`).join('; ')}.`;
   const definitions: Tool[] = [
-    { name: 'read', description: 'Read a bounded line range from a file in an allowed root.', parameters: fileToolSchemas.read as object },
-    { name: 'ls', description: 'List one directory in an allowed root.', parameters: fileToolSchemas.ls as object },
-    { name: 'find', description: 'Find file paths, not contents. path is a directory relative to rootId (default .). pattern is a glob: without / it matches basenames at any depth; with / it matches paths relative to path. limit bounds the number of returned files.', parameters: fileToolSchemas.find as object },
-    { name: 'grep', description: 'Search file contents, not file names. path is a file or directory relative to rootId (default .). pattern is a POSIX extended regular expression (ERE); use [0-9] for digits. literal=true selects fixed-string matching; ignoreCase=true ignores case. glob filters files: without / it matches basenames at any depth; with / it matches paths relative to the search directory. context is lines before and after each match; limit bounds matching lines, not context lines. No matches is a successful empty result.', parameters: fileToolSchemas.grep as object },
+    { name: 'read', description: 'Read a bounded line range from a file.', parameters: fileToolSchemas.read as object },
+    { name: 'ls', description: 'List one directory (default ~).', parameters: fileToolSchemas.ls as object },
+    { name: 'find', description: 'Find file paths, not contents. path is a directory (default ~). pattern is a glob: without / it matches basenames at any depth; with / it matches paths relative to path. limit bounds the number of returned files.', parameters: fileToolSchemas.find as object },
+    { name: 'grep', description: 'Search file contents, not file names. path is a file or directory (default ~). pattern is a POSIX extended regular expression (ERE); use [0-9] for digits. literal=true selects fixed-string matching; ignoreCase=true ignores case. glob filters files: without / it matches basenames at any depth; with / it matches paths relative to the search directory. context is lines before and after each match; limit bounds matching lines, not context lines. No matches is a successful empty result.', parameters: fileToolSchemas.grep as object },
     {
       name: 'submit', description: 'Submit the final verified result. This must be the last tool call.',
       parameters: submitSchema as object,
     },
   ];
-  return definitions.map(tool => tool.name === 'submit' ? tool : { ...tool, description: tool.description + allowedRoots });
+  return definitions.map(tool => tool.name === 'submit' ? tool : { ...tool, description: tool.description + paths });
 }
 
 export function createSubmitSchema(itemSchema: Schema): Schema {

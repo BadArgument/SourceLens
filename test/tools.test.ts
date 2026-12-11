@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { homedir, tmpdir } from 'node:os';
+import { join, relative } from 'node:path';
 import test from 'node:test';
 import { FileTools } from '../src/tools.js';
 
@@ -34,7 +34,7 @@ test('read uses line ranges, snapshots, and detects mutable sources', async t =>
   await assert.rejects(output(tools, 'read', { rootId: 'repo', path: 'src/a.ts' }), /source changed/);
 });
 
-test('rejects traversal, absolute paths, symlinks, and symlink roots', async t => {
+test('allows outside paths, absolute paths, symlinks, and symlink roots', async t => {
   const { directory, tools } = await fixture();
   const outside = await mkdtemp(join(tmpdir(), 'file-tools-outside-'));
   await writeFile(join(outside, 'secret'), 'secret');
@@ -42,11 +42,27 @@ test('rejects traversal, absolute paths, symlinks, and symlink roots', async t =
   const linkedRoot = join(tmpdir(), `file-tools-root-${Date.now()}`);
   await symlink(directory, linkedRoot);
   t.after(async () => { await rm(directory, { recursive: true, force: true }); await rm(outside, { recursive: true, force: true }); await rm(linkedRoot, { force: true }); });
-  await assert.rejects(output(tools, 'read', { rootId: 'repo', path: '../x' }), /traversal/);
-  await assert.rejects(output(tools, 'read', { rootId: 'repo', path: join(directory, 'src/a.ts') }), /relative/);
-  await assert.rejects(output(tools, 'read', { rootId: 'repo', path: 'link' }), /symbolic/);
+  assert.equal((await output(tools, 'read', { rootId: 'repo', path: relative(directory, join(outside, 'secret')) })).content, 'secret');
+  assert.match((await output(tools, 'read', { rootId: 'repo', path: join(directory, 'src/a.ts') })).content, /alpha/);
+  assert.equal((await output(tools, 'read', { rootId: 'repo', path: 'link' })).content, 'secret');
   const linked = new FileTools([{ id: 'repo', path: linkedRoot }], []);
-  await assert.rejects(output(linked, 'ls', { rootId: 'repo', path: '.' }), /invalid root/);
+  assert.match((await output(linked, 'ls', { rootId: 'repo', path: '.' })).content, /src/);
+});
+
+test('tools resolve paths from home without requiring input roots', async t => {
+  const { directory } = await fixture();
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const tools = new FileTools([], []);
+  const file = join(directory, 'src/a.ts');
+  for (const path of [file, relative(homedir(), file), `~/${relative(homedir(), file)}`]) {
+    const result = await output(tools, 'read', { path });
+    assert.match(result.content, /alpha/);
+    assert.equal(result.path, file);
+  }
+  assert.match((await output(tools, 'ls', { path: directory })).content, /src/);
+  assert.equal((await output(tools, 'find', { path: directory, pattern: '*.ts' })).content, 'src/a.ts');
+  assert.match((await output(tools, 'grep', { path: file, pattern: 'alpha' })).content, /alpha/);
+  await tools.verifySnapshots();
 });
 
 test('ls, find, and grep recursively hide excluded and sensitive files', async t => {
